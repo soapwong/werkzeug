@@ -180,3 +180,53 @@ Content-Type: text/plain; charset="UTF-8"
     for event in events:
         result += encoder.send_event(event)
     assert data == result
+
+
+def test_chunked_split_near_closing_boundary() -> None:
+    boundary = b"WZBOUND"
+    bodies = [
+        (
+            b'--WZBOUND\r\nContent-Disposition: form-data; name="a"\r\n\r\n'
+            b"\r\n--WZBOUND--\r\n",
+            b"",
+        ),
+        (
+            b'--WZBOUND\r\nContent-Disposition: form-data; name="a"\r\n\r\n'
+            b"hello\r\n--WZBOUND--\r\n",
+            b"hello",
+        ),
+        (
+            b'--WZBOUND\r\nContent-Disposition: form-data; name="a"\r\n\r\n'
+            b"hello\r\n\r\n--WZBOUND--\r\n",
+            b"hello\r\n",
+        ),
+    ]
+
+    def parse(chunks: list[bytes]) -> bytes:
+        decoder = MultipartDecoder(boundary)
+        data = bytearray()
+        idx = 0
+        fed_end = False
+        while True:
+            event = decoder.next_event()
+            if isinstance(event, NeedData):
+                if idx < len(chunks):
+                    decoder.receive_data(chunks[idx])
+                    idx += 1
+                elif not fed_end:
+                    decoder.receive_data(None)
+                    fed_end = True
+                else:
+                    break
+                continue
+            if isinstance(event, Data):
+                data.extend(event.data)
+            if isinstance(event, Epilogue):
+                break
+        return bytes(data)
+
+    for body, expected in bodies:
+        assert parse([body]) == expected
+        assert parse([body[i : i + 1] for i in range(len(body))]) == expected
+        for split in range(1, len(body)):
+            assert parse([body[:split], body[split:]]) == expected

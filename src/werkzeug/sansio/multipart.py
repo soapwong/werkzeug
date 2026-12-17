@@ -274,7 +274,9 @@ class MultipartDecoder:
         # position of a LF or a CR, unless that position is more
         # than a complete boundary from the end in which case there
         # is no partial boundary.
-        complete_boundary_index = len(data) - len(b"\r\n--" + self.boundary)
+        # A closing boundary includes "--\r\n" after the boundary token, so a CR/LF
+        # within that distance from the end may still start a partial boundary.
+        complete_boundary_index = len(data) - len(b"\r\n--" + self.boundary + b"--\r\n")
         try:
             last_nl = data.rindex(b"\n")
         except ValueError:
